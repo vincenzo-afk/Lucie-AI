@@ -42,3 +42,9 @@ jobs:
       run: |
         # Simple test to ensure the app can be imported
         python -c "from backend.main import app; print('App imported successfully')"
+    - name: Run backend tests
+      run: |
+        pip install pytest
+        python -m pytest tests
+    - name: Run avatar tests
+      run: node --test tests/avatar.test.mjs

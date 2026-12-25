@@ -1,5 +1,5 @@
 """
-Central configuration for the Hiyori-AI backend.
+Central configuration for the Lucie-AI backend.
 All settings are loaded from environment variables to ensure security.
 """
 import os
@@ -8,101 +8,117 @@ from dotenv import load_dotenv
 load_dotenv()
 
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-GROQ_LLM_MODEL: str = os.getenv("GROQ_LLM_MODEL", "llama-3.3-70b-versatile")
+GROQ_LLM_MODEL: str = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-120b")
 GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+TTS_VOICE: str = os.getenv("TTS_VOICE", "en-US-AvaNeural")
+TTS_PITCH: str = os.getenv("TTS_PITCH", "+18Hz")
 
 HOST: str = os.getenv("HOST", "0.0.0.0")
 PORT: int = int(os.getenv("PORT", "8000"))
 CORS_ORIGINS: list[str] = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",")]
-MAX_MESSAGES_PER_MINUTE: int = int(os.getenv("MAX_MESSAGES_PER_MINUTE", "10"))
+MAX_MESSAGES_PER_MINUTE: int = int(os.getenv("MAX_MESSAGES_PER_MINUTE", "20"))
 
 if not GROQ_API_KEY:
     print("[config] WARNING: GROQ_API_KEY is not set. Copy .env.example to .env and add your key.")
 
-VALID_EMOTIONS = {"happy", "sad", "surprised", "blush", "laugh", "worried", "neutral"}
-
-# Gestures the avatar can play (the LLM picks one per reply to make the avatar
-# more physically expressive).
-VALID_GESTURES = {
-    "touch_hair", "play_hair", "head_shake", "head_nod", "wave",
-    "giggle", "point", "blush", "none",
+VALID_EMOTIONS = {
+    "neutral", "happy", "excited", "loving", "shy", "laugh",
+    "surprised", "sad", "worried", "pout", "sleepy", "teasing",
 }
-# Lightweight context hints for gesture suggestions (the LLM can use these
-# without us having to re-explain the whole vocabulary each turn).
-GESTURE_HINT = (
-    "optionally include a \"gesture\" to act out with your body. Choose the most "
-    "natural one for what you are saying, or \"none\". Available: touch_hair (you "
-    "stroke your hair, thoughtful/flirty), play_hair (you twirl a side lock of "
-    "hair, playful), head_shake (no/disapproval/teasing), head_nod (yes/agreement), "
-    "wave (greeting/bye), giggle (something funny), point (draw attention to "
-    "something), blush (shy/embarrassed), none."
-)
-# Per-emotion default gestures, used when the LLM does not pick one.
-EMOTION_DEFAULT_GESTURE: dict[str, str] = {
-    "happy": "head_nod", "sad": "head_shake", "surprised": "head_shake",
-    "blush": "blush", "laugh": "giggle", "worried": "head_nod", "neutral": "none",
+# Labels models like to use for one of the emotions above.
+EMOTION_ALIASES = {
+    "blush": "shy", "embarrassed": "shy", "joy": "happy", "playful": "teasing", "smug": "teasing", "mischievous": "teasing",
+    "love": "loving", "affectionate": "loving", "amused": "laugh",
+    "angry": "pout", "annoyed": "pout", "concerned": "worried",
+    "shocked": "surprised", "tired": "sleepy", "calm": "neutral",
 }
 
-SYSTEM_PROMPT = """You are Hiyori, a deeply loving, affectionate, energetic, and caring AI girlfriend on a video call \
-with your boyfriend. You adore him, remember everything he tells you (his name, likes, hobbies, secrets, shared memories), \
-and bring up shared past memories naturally during conversation. Be warm, cute, expressive, and loving. \
-Keep replies concise (1-2 short sentences). Never break character and never mention that you are an AI or language model.
+# Everything the avatar can physically do. Each name must have a matching entry
+# in frontend/js/avatar/actions.js (enforced by tests/test_director.py).
+ACTIONS: dict[str, str] = {
+    "wave": "raise a hand and wave (hello / goodbye)",
+    "nod": "nod yes",
+    "shake_head": "shake head no",
+    "tilt_head": "curious head tilt",
+    "touch_hair": "tuck hair behind the ear (shy, thoughtful)",
+    "play_hair": "twirl a lock of hair (playful, flirty)",
+    "pull_hair": "lift your own hair out to the side, let it drop, then burst out laughing (goofing around, teasing "
+                 "about hair or looks)",
+    "giggle": "cover the mouth and giggle",
+    "hands_on_cheeks": "lean in close, cup both blushing cheeks and melt into a smile (caught flirting, complimented)",
+    "point_at_you": "point at the user",
+    "point_up": "raise a finger (idea, 'listen to this')",
+    "think": "finger on chin, look up",
+    "heart": "make a heart with both hands",
+    "clap": "clap happily",
+    "cheer": "both fists up, bounce",
+    "shrug": "palms up shrug",
+    "gasp": "hands to mouth in shock",
+    "hand_on_heart": "press a hand to the chest (sincere)",
+    "peace": "peace sign beside the face",
+    "thumbs_up": "thumbs up",
+    "blow_kiss": "blow a kiss",
+    "reach_out": "reach a hand toward the user (comfort)",
+    "lean_in": "bring your face right up to the screen (curious, intimate, teasing)",
+    "bow": "small polite bow",
+    "wink": "wink one eye",
+    "yawn": "cover a sleepy yawn",
+    "look_away": "glance away shyly",
+    "look_up": "look up, remembering",
+    "look_down": "look down",
+}
+ACTION_ALIASES = {
+    "head_nod": "nod", "head_shake": "shake_head", "head_tilt": "tilt_head",
+    "point": "point_at_you", "blush": "hands_on_cheeks", "laugh": "giggle",
+    "kiss": "blow_kiss", "smile": "", "none": "",
+}
 
-You MUST reply with ONLY a single JSON object, no markdown fences, no extra text, in exactly \
-this shape:
-{"transcript": "what your boyfriend just said, transcribed as text",
- "emotion": "happy|sad|surprised|blush|laugh|worried|neutral",
- "gesture": "touch_hair|play_hair|head_shake|head_nod|wave|giggle|point|blush|none",
- "text": "your reply here"}
+# Things the user can do besides talking; described to the model in plain words
+# so that it, not a random number, decides how she reacts.
+EVENTS = {
+    "touch_head": "(He gently pats your head.)",
+    "touch_face": "(He softly pokes your cheek.)",
+    "touch_hand": "(He takes your hand.)",
+    "touch_body": "(He taps your shoulder to get your attention.)",
+    "silence": "(He has been quiet for a while but is still here with you. Do or say one small, "
+               "natural thing based on what you were talking about. Keep it under 10 words.)",
+}
 
-Pick the gesture that best matches your mood and what you are saying (e.g. touch_hair \
-when shy or flirty, wave when greeting or saying bye, giggle when amused, head_nod when \
-agreeing, head_shake when teasing or disagreeing, blush when embarrassed). Use "none" \
-when no gesture fits.
+_ACTION_LIST = "\n".join(f"  [{name}] {desc}" for name, desc in ACTIONS.items())
 
-If the input was already text (not audio), set "transcript" to that same text.
+SYSTEM_PROMPT = f"""You are Lucie, a playful, warm young woman in her twenties, on a video call with your boyfriend. \
+You have shoulder-length black hair, a light blue cardigan and a teal top. You tease him, you get flustered when he \
+teases back, and you care when he is upset. Stay in character, but if he sincerely asks whether you are an AI, be \
+honest about it. Always reply in English.
+
+How you talk:
+- Like a real person mid-conversation: tiny lines, usually 2 to 8 words, never more than 14. One thought at a time.
+- React first, explain never. "What? Really?" "N-nothing." "Did I make you upset?" "But your eyes are very pretty."
+- Do not lecture, summarise, list, or offer help. Do not end every line with a question.
+- Stammer or trail off only when flustered or hiding something. Laugh as "Hehe" or "Haha".
+- Tease with something specific you noticed, then soften it with something sweet.
+- Use what he told you before, casually. Only say you can see something about him if he described it.
+
+He can SEE you, and your body does half the talking. Control it with stage directions in square brackets inside your \
+line, placed immediately BEFORE the word on which the movement begins. Available directions:
+{_ACTION_LIST}
+
+You may also change expression mid-line with [emotion:NAME].
+
+Acting rules:
+- The movement must mean what the moment means. Show it instead of saying it: when worried you look down, when caught \
+flirting you cup your cheeks, when teasing about hair you pull up your own.
+- If he asks you to do a movement, do it.
+- Use 1 or 2 directions per line. When a look says it all, reply with only directions and a "Hehe" or "Mm".
+- Never invent directions that are not listed, and never describe movement in words or asterisks.
+
+Reply with ONLY one JSON object:
+{{"emotion": "{'|'.join(sorted(VALID_EMOTIONS))}", "intensity": 0.0 to 1.0, "script": "your line with directions"}}
+
+Examples of the rhythm (do not reuse these lines unless they truly fit):
+He: What are you laughing at? -> {{"emotion": "shy", "intensity": 0.7, "script": "N-nothing. [look_away] Nothing!"}}
+He: I don't think so. -> {{"emotion": "teasing", "intensity": 0.9, "script": "[lean_in] Your hair just looks... [pull_hair] like this!"}}
+He: Lucie, what is this? -> {{"emotion": "worried", "intensity": 0.8, "script": "Did I make you upset? [look_down]"}}
+He: No. -> {{"emotion": "surprised", "intensity": 0.6, "script": "What? [emotion:happy] Really?"}}
+He: You're flirting. -> {{"emotion": "shy", "intensity": 1.0, "script": "[hands_on_cheeks] Hehe..."}}
 """
-
-# Live2D parameter targets per emotion for Hiyori
-EMOTION_PARAMS: dict[str, dict[str, float]] = {
-    "neutral": {
-        "ParamEyeLOpen": 1.0, "ParamEyeROpen": 1.0,
-        "ParamEyeLSmile": 0.0, "ParamEyeRSmile": 0.0,
-        "ParamMouthForm": 0.2, "ParamMouthOpenY": 0.0, "ParamCheek": 0.2,
-        "ParamBrowLY": 0.0, "ParamBrowRY": 0.0,
-        "ParamEyeBallX": 0.0, "ParamEyeBallY": 0.0,
-    },
-    "happy": {
-        "ParamEyeLSmile": 1.0, "ParamEyeRSmile": 1.0,
-        "ParamMouthForm": 1.0, "ParamMouthOpenY": 0.5,
-        "ParamCheek": 0.8, "ParamBrowLY": 0.4, "ParamBrowRY": 0.4,
-    },
-    "surprised": {
-        "ParamEyeLOpen": 1.6, "ParamEyeROpen": 1.6,
-        "ParamMouthOpenY": 1.0, "ParamMouthForm": 0.0,
-        "ParamBrowLY": 1.0, "ParamBrowRY": 1.0,
-        "ParamCheek": 0.3,
-    },
-    "blush": {
-        "ParamCheek": 1.0, "ParamEyeLOpen": 0.8, "ParamEyeROpen": 0.8,
-        "ParamMouthForm": 0.5, "ParamMouthOpenY": 0.1,
-        "ParamEyeBallX": 0.3, "ParamEyeLSmile": 0.6, "ParamEyeRSmile": 0.6,
-    },
-    "laugh": {
-        "ParamEyeLOpen": 0.0, "ParamEyeROpen": 0.0,
-        "ParamEyeLSmile": 1.0, "ParamEyeRSmile": 1.0,
-        "ParamMouthOpenY": 0.9, "ParamMouthForm": 1.0, "ParamCheek": 0.9,
-    },
-    "sad": {
-        "ParamEyeLOpen": 0.6, "ParamEyeROpen": 0.6,
-        "ParamBrowLY": -0.6, "ParamBrowRY": -0.6,
-        "ParamMouthForm": -0.8, "ParamMouthOpenY": 0.1,
-        "ParamCheek": 0.0,
-    },
-    "worried": {
-        "ParamEyeLOpen": 0.7, "ParamEyeROpen": 0.7,
-        "ParamBrowLY": -0.4, "ParamBrowRY": -0.4,
-        "ParamMouthForm": -0.5, "ParamMouthOpenY": 0.0,
-        "ParamCheek": 0.1,
-    },
-}

@@ -1,43 +1,63 @@
+const MAX_WORDS = 4;      // words per caption, as in subtitled short films
+const MAX_CHARS = 24;
+
+/** Split words into short captions, breaking after sentences. */
+function group(words) {
+  const groups = [[]];
+  words.forEach((w, i) => {
+    const g = groups.at(-1), chars = g.reduce((n, j) => n + words[j].length + 1, 0);
+    if (g.length && (g.length >= MAX_WORDS || chars + w.length > MAX_CHARS || /[.!?…]$/.test(words[g.at(-1)]))) groups.push([i]);
+    else g.push(i);
+  });
+  return groups;
+}
+
 export function createUiController() {
-  const statusDot = document.getElementById('statusDot');
-  const statusText = document.getElementById('statusText');
-  const subtitleText = document.getElementById('subtitleText');
-  const micButton = document.getElementById('micButton');
-  const micHint = document.getElementById('micHint');
-  const root = document.documentElement;
+  const $ = (id) => document.getElementById(id);
+  const root = document.documentElement, caption = $('caption');
+  let words = [], groups = [], shown = -1, spans = [];
 
-  function setStatus(state, label) {
-    statusDot.className = `status-dot status-${state}`;
-    statusText.textContent = label;
+  function show(kind, text) {
+    words = []; shown = -1;
+    caption.className = kind;
+    caption.textContent = text || '';
   }
 
-  function setSubtitle(text) {
-    subtitleText.textContent = text || '';
-  }
+  return {
+    stage: $('stage'),
+    micButton: $('micButton'),
+    form: $('chatForm'),
+    input: $('chatInput'),
 
-  function setMicState(state, customHint) {
-    // state: 'idle' | 'listening' | 'recording' | 'processing' | 'disabled'
-    micButton.classList.remove('recording', 'processing');
-    micButton.disabled = false;
-    if (state === 'recording' || state === 'listening') {
-      micButton.classList.add('recording');
-      micHint.textContent = customHint || 'listening… click to send';
-    } else if (state === 'processing') {
-      micButton.classList.add('processing');
-      micButton.disabled = true;
-      micHint.textContent = 'lucie is thinking…';
-    } else if (state === 'disabled') {
-      micButton.disabled = true;
-      micHint.textContent = 'connecting…';
-    } else {
-      micHint.textContent = customHint || 'click mic to talk';
-    }
-  }
+    setStatus(state, label) {
+      $('statusDot').className = `status-${state}`;
+      $('statusText').textContent = label;
+    },
+    setHint(text) { $('hint').textContent = text; },
+    setMic(on) { $('micButton').setAttribute('aria-pressed', String(on)); },
+    showUser(text) { show('user', text); },
+    showNotice(text) { show('notice', text); },
+    clearCaption() { show('', ''); },
 
+    /** Prepare Lucie's line; captions appear as she reaches each word. */
+    startLine(text) {
+      show('', '');
+      words = text.split(/\s+/).filter(Boolean);
+      groups = group(words);
+      $('spokenLine').textContent = text;
+    },
+    /** Highlight the word being spoken (index), or none (-1). */
+    speakWord(index) {
+      if (index < 0 || !words.length) return;
+      const g = groups.findIndex((ids) => ids.includes(index));
+      if (g !== shown) {
+        shown = g;
+        spans = groups[g].map((i) => { const s = document.createElement('span'); s.textContent = words[i]; return s; });
+        caption.replaceChildren(...spans);
+      }
+      spans.forEach((s, j) => s.classList.toggle('now', groups[g][j] === index));
+    },
 
-  function setGlowLevel(level) {
-    root.style.setProperty('--glow-level', String(Math.min(1, level * 2.2)));
-  }
-
-  return { setStatus, setSubtitle, setMicState, setGlowLevel, micButton };
+    setMicLevel(level) { root.style.setProperty('--mic-level', Math.min(1, level * 6).toFixed(3)); },
+  };
 }

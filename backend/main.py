@@ -18,7 +18,6 @@ from fastapi.staticfiles import StaticFiles
 
 from backend import audio_utils
 from backend import config
-from backend import emotion_engine
 from backend import groq_client
 from backend import tts_engine
 from backend.memory import ConversationMemory
@@ -44,7 +43,7 @@ async def no_cache_static_assets(request, call_next):
                 pass
     return response
 
-# Serve the frontend (Live2D assets, JS, CSS) from the same service so a
+# Serve the frontend (avatar, JS, CSS) from the same service so a
 # single Render instance hosts both the UI and the chat API.
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/model", StaticFiles(directory=FRONTEND_DIR / "model", check_dir=False), name="model_assets")
@@ -89,67 +88,44 @@ class RateLimiter:
         return True
 
 
-async def handle_message(websocket: WebSocket, message: dict, memory: ConversationMemory) -> None:
+async def read_user_input(message: dict) -> str:
+    """Turn any incoming message into the line the model should react to."""
     msg_type = message.get("type")
-
     if msg_type == "audio_chunk":
         audio_bytes = audio_utils.b64_to_bytes(message["data"])
-        mime_type = message.get("mime_type", "audio/webm")
-        
-        # 1. Speech-to-Text via Groq Whisper API
-        user_text = await groq_client.transcribe_audio(audio_bytes, mime_type)
-        if not user_text:
-            user_text = "[Audio Input]"
-            
-        # 2. Chat / emotion via Groq LLaMA 3.3 70B
-        context = memory.build_context(user_text)
-        reply = await groq_client.get_reply_from_text(user_text, context)
+        return await groq_client.transcribe_audio(audio_bytes, message.get("mime_type", "audio/webm"))
+    if msg_type == "event":
+        return config.EVENTS.get(message.get("name", ""), "")
+    return str(message.get("text", "")).strip()[:2000]
 
-    elif msg_type == "text_message":
-        user_text = message.get("text", "").strip()
-        if not user_text:
-            return
-        context = memory.build_context(user_text)
-        reply = await groq_client.get_reply_from_text(user_text, context)
 
-    else:
-        await websocket.send_json({"type": "error", "message": f"Unknown message type: {msg_type}"})
+async def handle_message(websocket: WebSocket, message: dict, memory: ConversationMemory) -> None:
+    # The client numbers its turns so it can drop answers it has moved on from.
+    turn = message.get("turn")
+    if message.get("type") not in ("audio_chunk", "text_message", "event"):
+        await websocket.send_json({"type": "error", "turn": turn, "message": "Unknown message type."})
         return
 
-    memory.add_turn(reply.get("transcript", ""), reply["text"])
-    params = emotion_engine.get_live2d_params(reply["emotion"])
+    user_text = await read_user_input(message)
+    if not user_text:
+        await websocket.send_json({"type": "nothing_heard", "turn": turn})
+        return
 
-    # Resolve the gesture: prefer the LLM's explicit pick; otherwise use the
-    # emotion-driven default so the avatar never stays physically still.
-    gesture = reply.get("gesture", "") or config.EMOTION_DEFAULT_GESTURE.get(reply["emotion"], "none")
-    if gesture not in config.VALID_GESTURES:
-        gesture = "none"
+    reply = await groq_client.get_reply(user_text, memory.build_context(user_text))
+    memory.add_turn(user_text, reply["text"])
 
-    # Send the text + expression + gesture immediately so the avatar reacts
-    # without waiting on TTS synthesis to finish.
+    # Send the text first so her face reacts while the voice is synthesised.
+    await websocket.send_json({"type": "response", "turn": turn, "transcript": user_text, **reply})
+
+    # Always follow up, even without audio: the avatar then performs the line
+    # silently on estimated timing instead of freezing.
+    audio_data, words = await tts_engine.synthesize_speech(reply["text"])
     await websocket.send_json({
-        "type": "response",
-        "transcript": reply.get("transcript", ""),
-        "text": reply["text"],
-        "emotion": reply["emotion"],
-        "gesture": gesture,
-        "live2d_params": params,
+        "type": "audio",
+        "turn": turn,
+        "audio_base64": audio_utils.bytes_to_b64(audio_data) if audio_data else "",
+        "words": words,
     })
-
-    try:
-        audio_data = await tts_engine.synthesize_speech(reply["text"])
-        if audio_data:
-            await websocket.send_json({
-                "type": "audio",
-                "audio_base64": audio_utils.bytes_to_b64(audio_data),
-                "format": "audio/mp3",
-            })
-    except Exception:
-        logger.error("TTS synthesis failed:\n%s", traceback.format_exc())
-        await websocket.send_json({
-            "type": "error",
-            "message": "Voice synthesis failed, but here's my reply above.",
-        })
 
 
 @app.websocket("/ws/chat")
@@ -170,16 +146,22 @@ async def ws_chat(websocket: WebSocket):
             if not limiter.allow():
                 await websocket.send_json({
                     "type": "error",
+                    "turn": message.get("turn"),
                     "message": "You're talking a bit fast for me! Give me a second.",
                 })
                 continue
 
             try:
                 await handle_message(websocket, message, memory)
+            except WebSocketDisconnect:
+                raise
+            except groq_client.GroqError as e:
+                await websocket.send_json({"type": "error", "turn": message.get("turn"), "message": str(e)})
             except Exception:
                 logger.error("Error handling message:\n%s", traceback.format_exc())
                 await websocket.send_json({
                     "type": "error",
+                    "turn": message.get("turn"),
                     "message": "Sorry, I didn't catch that. Could you say it again?",
                 })
 

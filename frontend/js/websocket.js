@@ -3,15 +3,15 @@
 // sending a lightweight HTTP wake-up request before each connection attempt,
 // and reconnects with capped exponential backoff forever.
 
-// Render hosts frontend + API on the same origin (wss://, no explicit port),
-// while local dev uses ws://hostname:8000. Overridable via window.WS_URL.
-const WS_URL = window.WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hostname}${location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? ':8000' : ''}/ws/chat`;
+// The backend serves this page, so the socket lives on the same host and port.
+// Overridable via window.WS_URL.
+const WS_URL = window.WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/chat`;
 const MAX_BACKOFF_MS = 8000;
 const PING_INTERVAL_MS = 20000;
 const WARMUP_INTERVAL_MS = 25000; // periodic HTTP ping keeps Render instance awake
 
 export function createChatSocket(handlers = {}) {
-  const { onOpen, onClose, onResponse, onAudio, onError, onWaking } = handlers;
+  const { onOpen, onClose, onMessage, onWaking } = handlers;
 
   let socket = null;
   let backoff = 500;
@@ -71,13 +71,7 @@ export function createChatSocket(handlers = {}) {
       } catch {
         return;
       }
-      switch (msg.type) {
-        case 'response': onResponse?.(msg); break;
-        case 'audio': onAudio?.(msg); break;
-        case 'error': onError?.(msg.message || 'Something went wrong.'); break;
-        case 'pong': break;
-        default: break;
-      }
+      if (msg.type !== 'pong') onMessage?.(msg);
     });
 
     s.addEventListener('close', () => {
@@ -109,14 +103,6 @@ export function createChatSocket(handlers = {}) {
     return false;
   }
 
-  function sendAudioChunk(base64Data, mimeType) {
-    return sendRaw({ type: 'audio_chunk', data: base64Data, mime_type: mimeType });
-  }
-
-  function sendTextMessage(text) {
-    return sendRaw({ type: 'text_message', text });
-  }
-
   function close() {
     manuallyClosed = true;
     clearInterval(pingTimer);
@@ -125,5 +111,5 @@ export function createChatSocket(handlers = {}) {
   }
 
   connect();
-  return { sendAudioChunk, sendTextMessage, close };
+  return { send: sendRaw, close };
 }

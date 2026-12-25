@@ -2,64 +2,38 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Lucie</title>
-<link rel="stylesheet" href="css/style.css?v=18" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌙</text></svg>" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+<link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
+  <div id="stage" role="img" aria-label="Lucie, an animated anime character. Tap her head, cheek, hand or shoulder to interact."></div>
 
-  <div id="app">
-    <div id="vignette"></div>
+  <header id="statusBar">
+    <span id="statusDot" class="status-connecting"></span>
+    <span id="statusText">connecting…</span>
+  </header>
 
-    <header id="statusBar">
-      <span id="statusDot" class="status-dot status-connecting"></span>
-      <span id="statusText" class="mono">connecting…</span>
-    </header>
+  <footer id="dock">
+    <p id="caption" aria-hidden="true"></p>
+    <p id="spokenLine" class="sr-only" aria-live="polite"></p>
+    <form id="chatForm" autocomplete="off">
+      <button id="micButton" type="button" aria-pressed="false" aria-label="Talk hands-free">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
+      </button>
+      <input id="chatInput" type="text" maxlength="500" placeholder="Say something to Lucie…" aria-label="Message to Lucie" />
+      <button id="sendButton" type="submit" aria-label="Send">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M3 20.5 21.5 12 3 3.5l2.6 7L14 12l-8.4 1.5z" /></svg>
+      </button>
+    </form>
+    <span id="hint">tap the mic to talk hands-free, or type</span>
+  </footer>
 
-    <main id="stage">
-      <canvas id="live2dCanvas"></canvas>
-    </main>
-
-    <div id="subtitleArea">
-      <p id="subtitleText"></p>
-    </div>
-
-    <footer id="controls">
-      <div id="micButton" class="mic-btn handsfree-orb" aria-label="Hands-free status">
-        <div class="orb-core"></div>
-        <div class="orb-ring"></div>
-      </div>
-      <span id="micHint" class="mono">hands-free mode active</span>
-    </footer>
-  </div>
-
-  <!-- Polyfill process object for pixi-live2d-display browser compatibility -->
-  <script>
-    window.process = window.process || { env: { NODE_ENV: 'production' } };
-    // Diagnostics: surface any script parse/runtime error with its source URL.
-    window.addEventListener('error', (e) => {
-      const src = (e.filename || 'unknown').split('/').pop();
-      console.error('[diag] script error at', src, ':', e.message);
-    });
-    window.addEventListener('unhandledrejection', (e) => {
-      console.error('[diag] rejected promise:', String(e.reason));
-    });
-  </script>
-
-  <!-- Live2D Core SDKs (Cubism 2.1 + Cubism 4/5) -->
-  <script src="live2d/core/live2d.min.js?v=18"></script>
-  <script src="live2d/core/live2dcubismcore.min.js?v=18"></script>
-
-  <!-- PixiJS v8 renderer + untitled-pixi-live2d-engine (Full Cubism 2-5 build) -->
-  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8.19.0/dist/pixi.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/untitled-pixi-live2d-engine@1.3.5/dist/index.min.js"></script>
-
-
-
-
-
-  <script type="module" src="js/main.js?v=19"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
